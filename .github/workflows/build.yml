@@ -7,18 +7,23 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout code
+        uses: actions/checkout@v7
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
         with:
-          java-version: "17"
-          distribution: "temurin"
-      - uses: android-actions/setup-android@v3
-      - uses: gradle/actions/setup-gradle@v3
-      - run: gradle wrapper --gradle-version 8.9
-      - run: ./gradlew assembleDebug
-      - uses: actions/upload-artifact@v4
+          java-version: '17'
+          distribution: 'temurin'
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+      - name: Build Debug APK
+        run: gradle assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
         with:
           name: AKAM-KEYBOARD-debug
           path: app/build/outputs/apk/debug/app-debug.apk
