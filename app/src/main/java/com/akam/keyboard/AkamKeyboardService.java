@@ -5,7 +5,6 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
-import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.inputmethodservice.InputMethodService;
@@ -14,7 +13,6 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.widget.LinearLayout;
@@ -38,7 +36,7 @@ public class AkamKeyboardService extends InputMethodService {
     private boolean isShifted = false;
     private boolean symbolMode = false;
     private int symbolPage = 0;
-    private String modePanel = "KEYS"; // KEYS, EMOJI, CLIPBOARD, MORE, CALC, EDITOR
+    private String modePanel = "KEYS";
 
     private String calcExpr = "";
     private final List<String> clipHistory = new ArrayList<>();
@@ -62,15 +60,6 @@ public class AkamKeyboardService extends InputMethodService {
     public View onCreateInputView() {
         rootContainer = new LinearLayout(this);
         rootContainer.setOrientation(LinearLayout.VERTICAL);
-
-        rootContainer.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-            @Override
-            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
-                applyOneHandAndInsets(nav.left, nav.right, nav.bottom);
-                return insets;
-            }
-        });
 
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -101,7 +90,7 @@ public class AkamKeyboardService extends InputMethodService {
         rebuildAll();
     }
 
-    private void applyOneHandAndInsets(int insetLeft, int insetRight, int insetBottom) {
+    private void applyOneHandAndPadding() {
         int bg = prefs.getBgColor();
         rootContainer.setBackgroundColor(bg);
 
@@ -109,11 +98,9 @@ public class AkamKeyboardService extends InputMethodService {
         float density = getResources().getDisplayMetrics().density;
         int sideInset = (int) (54f * density);
 
-        int leftPad = 6 + insetLeft + (mode == 1 ? sideInset : 0);
-        int rightPad = 6 + insetRight + (mode == 2 ? sideInset : 0);
-        int bottomPad = 8 + insetBottom;
-
-        rootContainer.setPadding(leftPad, 6, rightPad, bottomPad);
+        int leftPad = 6 + (mode == 1 ? sideInset : 0);
+        int rightPad = 6 + (mode == 2 ? sideInset : 0);
+        rootContainer.setPadding(leftPad, 6, rightPad, 12);
     }
 
     private void captureClipboard() {
@@ -143,7 +130,7 @@ public class AkamKeyboardService extends InputMethodService {
     }
 
     private void rebuildAll() {
-        applyOneHandAndInsets(0, 0, 0);
+        applyOneHandAndPadding();
         buildTopBar();
         bodyContainer.removeAllViews();
 
@@ -244,15 +231,8 @@ public class AkamKeyboardService extends InputMethodService {
             rowView.setLayoutParams(rowLp);
 
             if (r == layoutGrid.length - 1 && !symbolMode) {
-                KeyView shiftKey = new KeyView(
-                    this,
-                    prefs,
-                    isShifted ? "⇧" : "↑",
-                    "حروف",
-                    true
-                );
-                LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f);
-                shiftKey.setLayoutParams(sLp);
+                KeyView shiftKey = new KeyView(this, prefs, isShifted ? "⇧" : "↑", "حروف", true);
+                shiftKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f));
                 shiftKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
                     @Override
                     public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
@@ -278,8 +258,7 @@ public class AkamKeyboardService extends InputMethodService {
                 final String sDisp = formatKeyLabel(sRaw);
 
                 KeyView kv = new KeyView(this, prefs, pDisp, sDisp, false);
-                LinearLayout.LayoutParams kLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                kv.setLayoutParams(kLp);
+                kv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
                 kv.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
                     @Override
                     public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
@@ -301,8 +280,7 @@ public class AkamKeyboardService extends InputMethodService {
 
             if (r == layoutGrid.length - 1) {
                 KeyView delKey = new KeyView(this, prefs, "⌫", "پاک", true);
-                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f);
-                delKey.setLayoutParams(dLp);
+                delKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f));
                 delKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
                     @Override
                     public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
@@ -322,7 +300,6 @@ public class AkamKeyboardService extends InputMethodService {
             bodyContainer.addView(rowView);
         }
 
-        // ردیف پایین: نماد، نیم‌فاصله، اسپیس، اینتر
         LinearLayout bottomRow = new LinearLayout(this);
         bottomRow.setOrientation(LinearLayout.HORIZONTAL);
         bottomRow.setGravity(Gravity.CENTER);
@@ -598,7 +575,8 @@ public class AkamKeyboardService extends InputMethodService {
                     InputConnection ic = getCurrentInputConnection();
                     if (ic == null) return;
                     if ("LEFT".equals(nb[1])) {
-                        ic.setSelection(Math.max(0, getCursorPos(ic) - 1), Math.max(0, getCursorPos(ic) - 1));
+                        int p = Math.max(0, getCursorPos(ic) - 1);
+                        ic.setSelection(p, p);
                     } else if ("RIGHT".equals(nb[1])) {
                         int p = getCursorPos(ic) + 1;
                         ic.setSelection(p, p);
