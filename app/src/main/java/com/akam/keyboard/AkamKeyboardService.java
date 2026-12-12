@@ -5,12 +5,12 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.inputmethodservice.InputMethodService;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
-import android.os.VibratorManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -26,102 +26,30 @@ import java.util.List;
 
 public class AkamKeyboardService extends InputMethodService {
 
-    private static final int BG_COLOR = Color.parseColor("#08090E");
-    private static final int TOPBAR_BG = Color.parseColor("#121520");
-    private static final int KEY_BG = Color.parseColor("#141724");
-    private static final int SPECIAL_KEY_BG = Color.parseColor("#1D1117");
-    private static final int SPACE_BG = Color.parseColor("#181C2B");
-    private static final int RED_ACCENT = Color.parseColor("#EF233C");
-    private static final int RED_SOFT = Color.parseColor("#FF6B7A");
-    private static final int TEXT_PRIMARY = Color.parseColor("#F8FAFC");
-    private static final int TEXT_SUB = Color.parseColor("#94A3B8");
-    private static final int BORDER_COLOR = Color.parseColor("#2B3147");
-
-    private static final String ZWNJ = "\u200C";
+    private KeyboardPrefs prefs;
+    private SoundEngine soundEngine;
 
     private LinearLayout rootContainer;
     private LinearLayout topBar;
     private LinearLayout bodyContainer;
-    private TextView spaceLabel;
     private TextView infoBanner;
 
     private int langIndex = 0;
-    private final String[] langCodes = {"FA", "CKB", "EN", "RU"};
-    private final String[] langNames = {"فارسی", "کوردی سورانی", "English", "Русский"};
-
     private boolean isShifted = false;
     private boolean symbolMode = false;
     private int symbolPage = 0;
-    private String modePanel = "KEYS";
+    private String modePanel = "KEYS"; // KEYS, EMOJI, CLIPBOARD, MORE, CALC, EDITOR
 
+    private String calcExpr = "";
     private final List<String> clipHistory = new ArrayList<>();
-    private Vibrator vibrator;
-
-    private static final String[][] FA_ROWS = {
-        {"۱","۲","۳","۴","۵","۶","۷","۸","۹","۰"},
-        {"چ","ج","ح","خ","ه","ع","غ","ف","ق","ث","ص","ض"},
-        {"پ","م","ن","ت","ا","ل","ب","ی","س","ش"},
-        {"گ","ک","و","د","ز","ر","ذ","ط","ظ","ژ"}
-    };
-
-    private static final String[][] CKB_ROWS = {
-        {"١","٢","٣","٤","٥","٦","٧","٨","٩","٠"},
-        {"ق","و","ە","ر","ت","ی","ئ","ح","ۆ","پ"},
-        {"ا","س","د","ف","گ","ه","ژ","ک","ل","ڵ"},
-        {"ز","خ","ج","ڤ","ب","ن","م","ێ","ڕ","غ"}
-    };
-
-    private static final String[][] EN_ROWS = {
-        {"1","2","3","4","5","6","7","8","9","0"},
-        {"q","w","e","r","t","y","u","i","o","p"},
-        {"a","s","d","f","g","h","j","k","l"},
-        {"z","x","c","v","b","n","m"}
-    };
-
-    private static final String[][] RU_ROWS = {
-        {"1","2","3","4","5","6","7","8","9","0"},
-        {"й","ц","у","к","е","н","г","ш","щ","з","х","ъ"},
-        {"ф","ы","в","а","п","р","о","л","д","ж","э"},
-        {"я","ч","с","м","и","т","ь","б","ю","ё"}
-    };
-
-    private static final String[][][] SYMBOL_PAGES = {
-        {
-            {"♡","♥","❥","❣","○","●","◎","◇","◆","☆"},
-            {"₩","$","€","£","¥","₽","%","#","@","&"},
-            {"!","?","/","\\","|","~","^","*","+","="},
-            {"(",")","[","]","{","}","<",">",":",";"}
-        },
-        {
-            {"←","→","↑","↓","↔","↕","⇐","⇒","⇑","⇓"},
-            {"±","×","÷","≠","≈","≤","≥","∞","√","∑"},
-            {"«","»","„","“","”","‘","’","•","·","…"},
-            {"§","¶","†","‡","©","®","™","°","‰","¤"}
-        },
-        {
-            {"✦","✧","❖","◈","◉","◐","◑","◒","◓","■"},
-            {"□","▪","▫","▲","▼","◀","▶","♠","♣","♦"},
-            {"♪","♫","☀","☁","☂","☃","☄","★","☼","☾"},
-            {"【","】","〔","〕","〈","〉","《","》","「","」"}
-        },
-        {
-            {"😀","😂","😍","🥰","😎","🤩","🔥","❤️","🖤","💔"},
-            {"👍","👏","🙏","💯","✨","⚡","🚀","🎉","👑","🌹"},
-            {"🤔","😅","😭","😡","🥳","😴","🤝","💪","🎯","💎"},
-            {"📱","💻","🎧","🎮","⚽","🌙","☀️","☕","🍕","🎁"}
-        }
-    };
+    private final Handler repeatHandler = new Handler(Looper.getMainLooper());
+    private Runnable deleteRepeatRunnable;
 
     @Override
     public void onCreate() {
         super.onCreate();
-        try {
-            VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-            if (vm != null) {
-                vibrator = vm.getDefaultVibrator();
-            }
-        } catch (Exception ignored) {
-        }
+        prefs = new KeyboardPrefs(this);
+        soundEngine = new SoundEngine(this, prefs);
         clipHistory.add("سلام! این متن آزمایشی کلیپ‌بورد AKAM KEYBOARD است.");
     }
 
@@ -134,14 +62,12 @@ public class AkamKeyboardService extends InputMethodService {
     public View onCreateInputView() {
         rootContainer = new LinearLayout(this);
         rootContainer.setOrientation(LinearLayout.VERTICAL);
-        rootContainer.setBackgroundColor(BG_COLOR);
-        rootContainer.setPadding(8, 8, 8, 10);
 
         rootContainer.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                android.graphics.Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
-                v.setPadding(8 + nav.left, 8, 8 + nav.right, 10 + nav.bottom);
+                Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
+                applyOneHandAndInsets(nav.left, nav.right, nav.bottom);
                 return insets;
             }
         });
@@ -149,23 +75,15 @@ public class AkamKeyboardService extends InputMethodService {
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(6, 6, 6, 8);
-        GradientDrawable topBg = new GradientDrawable();
-        topBg.setColor(TOPBAR_BG);
-        topBg.setCornerRadius(20f);
-        topBg.setStroke(2, BORDER_COLOR);
-        topBar.setBackground(topBg);
-
-        bodyContainer = new LinearLayout(this);
-        bodyContainer.setOrientation(LinearLayout.VERTICAL);
-        bodyContainer.setPadding(0, 6, 0, 0);
 
         infoBanner = new TextView(this);
-        infoBanner.setTextColor(RED_SOFT);
         infoBanner.setTextSize(12f);
         infoBanner.setGravity(Gravity.CENTER);
         infoBanner.setPadding(8, 2, 8, 6);
         infoBanner.setVisibility(View.GONE);
+
+        bodyContainer = new LinearLayout(this);
+        bodyContainer.setOrientation(LinearLayout.VERTICAL);
 
         rootContainer.addView(topBar);
         rootContainer.addView(infoBanner);
@@ -181,6 +99,21 @@ public class AkamKeyboardService extends InputMethodService {
         captureClipboard();
         modePanel = "KEYS";
         rebuildAll();
+    }
+
+    private void applyOneHandAndInsets(int insetLeft, int insetRight, int insetBottom) {
+        int bg = prefs.getBgColor();
+        rootContainer.setBackgroundColor(bg);
+
+        int mode = prefs.getOneHandMode();
+        float density = getResources().getDisplayMetrics().density;
+        int sideInset = (int) (54f * density);
+
+        int leftPad = 6 + insetLeft + (mode == 1 ? sideInset : 0);
+        int rightPad = 6 + insetRight + (mode == 2 ? sideInset : 0);
+        int bottomPad = 8 + insetBottom;
+
+        rootContainer.setPadding(leftPad, 6, rightPad, bottomPad);
     }
 
     private void captureClipboard() {
@@ -203,16 +136,14 @@ public class AkamKeyboardService extends InputMethodService {
         }
     }
 
-    private void vibrateTap() {
-        try {
-            if (vibrator != null && vibrator.hasVibrator()) {
-                vibrator.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE));
-            }
-        } catch (Exception ignored) {
-        }
+    private void showBanner(String msg) {
+        infoBanner.setTextColor(prefs.getSubTextColor());
+        infoBanner.setText(msg);
+        infoBanner.setVisibility(View.VISIBLE);
     }
 
     private void rebuildAll() {
+        applyOneHandAndInsets(0, 0, 0);
         buildTopBar();
         bodyContainer.removeAllViews();
 
@@ -221,7 +152,11 @@ public class AkamKeyboardService extends InputMethodService {
         } else if ("CLIPBOARD".equals(modePanel)) {
             buildClipboardPanel();
         } else if ("MORE".equals(modePanel)) {
-            buildMoreToolsPanel();
+            buildMoreMenuPanel();
+        } else if ("CALC".equals(modePanel)) {
+            buildCalculatorPanel();
+        } else if ("EDITOR".equals(modePanel)) {
+            buildTextEditorPanel();
         } else {
             buildKeysLayout();
         }
@@ -229,6 +164,15 @@ public class AkamKeyboardService extends InputMethodService {
 
     private void buildTopBar() {
         topBar.removeAllViews();
+        int accent = prefs.getAccentColor();
+        int textMain = prefs.getTextColor();
+
+        GradientDrawable topBg = new GradientDrawable();
+        topBg.setColor(darken(prefs.getKeyColor(), 0.85f));
+        topBg.setCornerRadius(18f);
+        topBg.setStroke(2, withAlpha(accent, 110));
+        topBar.setBackground(topBg);
+        topBar.setPadding(6, 4, 6, 6);
 
         String[] icons = {"...", "🌐", "⚙", "📋", "☺"};
         String[] tags = {"MORE", "LANG", "SETTINGS", "CLIP", "EMOJI"};
@@ -237,25 +181,27 @@ public class AkamKeyboardService extends InputMethodService {
             final String tag = tags[i];
             TextView btn = new TextView(this);
             btn.setText(icons[i]);
-            btn.setTextColor(tag.equals(modePanel) ? RED_ACCENT : TEXT_PRIMARY);
+            boolean active = tag.equals(modePanel)
+                || ("MORE".equals(tag) && ("CALC".equals(modePanel) || "EDITOR".equals(modePanel)));
+            btn.setTextColor(active ? accent : textMain);
             btn.setTextSize(16f);
             btn.setTypeface(Typeface.DEFAULT_BOLD);
             btn.setGravity(Gravity.CENTER);
-            btn.setPadding(10, 10, 10, 10);
+            btn.setPadding(8, 8, 8, 8);
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            lp.setMargins(3, 0, 3, 0);
+            lp.setMargins(2, 0, 2, 0);
             btn.setLayoutParams(lp);
 
             btn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    vibrateTap();
+                    soundEngine.playKeyFeedback(true);
                     if ("LANG".equals(tag)) {
                         symbolMode = false;
                         modePanel = "KEYS";
-                        langIndex = (langIndex + 1) % langCodes.length;
-                        showBanner("زبان تغییر کرد به: " + langNames[langIndex]);
+                        langIndex = (langIndex + 1) % KeyboardData.LANG_CODES.length;
+                        showBanner("زبان: " + KeyboardData.LANG_NAMES[langIndex]);
                         rebuildAll();
                     } else if ("SETTINGS".equals(tag)) {
                         try {
@@ -277,38 +223,16 @@ public class AkamKeyboardService extends InputMethodService {
                     }
                 }
             });
-
             topBar.addView(btn);
         }
     }
 
-    private void showBanner(String msg) {
-        infoBanner.setText(msg);
-        infoBanner.setVisibility(View.VISIBLE);
-    }
-
     private void buildKeysLayout() {
-        String[][] rows;
-        if (symbolMode) {
-            rows = SYMBOL_PAGES[symbolPage];
-        } else {
-            switch (langIndex) {
-                case 1:
-                    rows = CKB_ROWS;
-                    break;
-                case 2:
-                    rows = EN_ROWS;
-                    break;
-                case 3:
-                    rows = RU_ROWS;
-                    break;
-                default:
-                    rows = FA_ROWS;
-                    break;
-            }
-        }
+        String[][][] layoutGrid = symbolMode
+            ? toSymbolLayout(KeyboardData.SYMBOL_PAGES[symbolPage])
+            : KeyboardData.LANG_LAYOUTS[langIndex];
 
-        for (int r = 0; r < rows.length; r++) {
+        for (int r = 0; r < layoutGrid.length; r++) {
             LinearLayout rowView = new LinearLayout(this);
             rowView.setOrientation(LinearLayout.HORIZONTAL);
             rowView.setGravity(Gravity.CENTER);
@@ -316,46 +240,80 @@ public class AkamKeyboardService extends InputMethodService {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             );
-            rowLp.setMargins(0, 3, 0, 3);
+            rowLp.setMargins(0, 2, 0, 2);
             rowView.setLayoutParams(rowLp);
 
-            if (r == rows.length - 1 && !symbolMode) {
-                TextView shiftKey = makeKeyView(isShifted ? "⇧" : "↑", SPECIAL_KEY_BG, RED_ACCENT, 1.3f, 18f);
-                shiftKey.setOnClickListener(new View.OnClickListener() {
+            if (r == layoutGrid.length - 1 && !symbolMode) {
+                KeyView shiftKey = new KeyView(
+                    this,
+                    prefs,
+                    isShifted ? "⇧" : "↑",
+                    "حروف",
+                    true
+                );
+                LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f);
+                shiftKey.setLayoutParams(sLp);
+                shiftKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
                     @Override
-                    public void onClick(View v) {
-                        vibrateTap();
-                        isShifted = !isShifted;
-                        rebuildAll();
+                    public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                        if (!isLongPress) {
+                            soundEngine.playKeyFeedback(true);
+                            isShifted = !isShifted;
+                            rebuildAll();
+                        }
+                    }
+
+                    @Override
+                    public void onKeyRelease() {
                     }
                 });
                 rowView.addView(shiftKey);
             }
 
-            for (final String rawKey : rows[r]) {
-                final String finalChar = formatChar(rawKey);
-                TextView keyView = makeKeyView(finalChar, KEY_BG, TEXT_PRIMARY, 1f, r == 0 ? 15f : 19f);
-                keyView.setOnClickListener(new View.OnClickListener() {
+            String[][] rowKeys = layoutGrid[r];
+            for (String[] pair : rowKeys) {
+                final String pRaw = pair[0];
+                final String sRaw = pair.length > 1 ? pair[1] : "";
+                final String pDisp = formatKeyLabel(pRaw);
+                final String sDisp = formatKeyLabel(sRaw);
+
+                KeyView kv = new KeyView(this, prefs, pDisp, sDisp, false);
+                LinearLayout.LayoutParams kLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                kv.setLayoutParams(kLp);
+                kv.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
                     @Override
-                    public void onClick(View v) {
-                        vibrateTap();
-                        commitText(finalChar);
-                        if (isShifted && langIndex == 2) {
+                    public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                        soundEngine.playKeyFeedback(false);
+                        String chosen = isLongPress && !TextUtils.isEmpty(secondaryText) ? secondaryText : primaryText;
+                        commitText(chosen);
+                        if (!isLongPress && isShifted && langIndex == 2) {
                             isShifted = false;
                             rebuildAll();
                         }
                     }
+
+                    @Override
+                    public void onKeyRelease() {
+                    }
                 });
-                rowView.addView(keyView);
+                rowView.addView(kv);
             }
 
-            if (r == rows.length - 1) {
-                TextView delKey = makeKeyView("⌫", SPECIAL_KEY_BG, RED_SOFT, 1.35f, 18f);
-                delKey.setOnClickListener(new View.OnClickListener() {
+            if (r == layoutGrid.length - 1) {
+                KeyView delKey = new KeyView(this, prefs, "⌫", "پاک", true);
+                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f);
+                delKey.setLayoutParams(dLp);
+                delKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
                     @Override
-                    public void onClick(View v) {
-                        vibrateTap();
+                    public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                        soundEngine.playKeyFeedback(true);
                         deleteBack();
+                        startRepeatDelete();
+                    }
+
+                    @Override
+                    public void onKeyRelease() {
+                        stopRepeatDelete();
                     }
                 });
                 rowView.addView(delKey);
@@ -364,113 +322,146 @@ public class AkamKeyboardService extends InputMethodService {
             bodyContainer.addView(rowView);
         }
 
+        // ردیف پایین: نماد، نیم‌فاصله، اسپیس، اینتر
         LinearLayout bottomRow = new LinearLayout(this);
         bottomRow.setOrientation(LinearLayout.HORIZONTAL);
         bottomRow.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams botLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        botLp.setMargins(0, 4, 0, 0);
-        bottomRow.setLayoutParams(botLp);
+        bLp.setMargins(0, 3, 0, 0);
+        bottomRow.setLayoutParams(bLp);
 
-        TextView symBtn = makeKeyView(symbolMode ? "حروف" : "!#1", SPECIAL_KEY_BG, RED_ACCENT, 1.15f, 14f);
-        symBtn.setOnClickListener(new View.OnClickListener() {
+        KeyView symKey = new KeyView(this, prefs, symbolMode ? "حروف" : "!#1", "۴صفحه", true);
+        symKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f));
+        symKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
             @Override
-            public void onClick(View v) {
-                vibrateTap();
-                symbolMode = !symbolMode;
+            public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                soundEngine.playKeyFeedback(true);
+                if (isLongPress) {
+                    modePanel = "EMOJI";
+                } else {
+                    symbolMode = !symbolMode;
+                }
                 rebuildAll();
             }
-        });
-        bottomRow.addView(symBtn);
 
-        TextView zwnjBtn = makeKeyView("نیم‌فاصله", SPECIAL_KEY_BG, TEXT_SUB, 1.1f, 12f);
-        zwnjBtn.setOnClickListener(new View.OnClickListener() {
             @Override
-            public void onClick(View v) {
-                vibrateTap();
-                commitText(ZWNJ);
-                showBanner("نیم‌فاصله وارد شد");
+            public void onKeyRelease() {
             }
         });
-        bottomRow.addView(zwnjBtn);
+        bottomRow.addView(symKey);
 
-        spaceLabel = makeKeyView(
-            symbolMode ? ("نماد صفحه " + (symbolPage + 1) + "/4") : (langNames[langIndex] + " • AKAM"),
-            SPACE_BG,
-            TEXT_PRIMARY,
-            2.4f,
-            14f
-        );
-        spaceLabel.setOnClickListener(new View.OnClickListener() {
+        KeyView zwnjKey = new KeyView(this, prefs, "نیم‌فاصله", "ZWNJ", true);
+        zwnjKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f));
+        zwnjKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
             @Override
-            public void onClick(View v) {
-                vibrateTap();
-                if (symbolMode) {
-                    symbolPage = (symbolPage + 1) % SYMBOL_PAGES.length;
+            public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                soundEngine.playKeyFeedback(true);
+                commitText(KeyboardData.ZWNJ);
+                showBanner("نیم‌فاصله وارد شد");
+            }
+
+            @Override
+            public void onKeyRelease() {
+            }
+        });
+        bottomRow.addView(zwnjKey);
+
+        String spaceText = symbolMode
+            ? ("صفحه " + (symbolPage + 1) + "/4")
+            : (KeyboardData.LANG_NAMES[langIndex] + " • AKAM");
+        KeyView spaceKey = new KeyView(this, prefs, spaceText, "تغییر زبان", false);
+        spaceKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2.4f));
+        spaceKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+            @Override
+            public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                soundEngine.playKeyFeedback(false);
+                if (isLongPress) {
+                    symbolMode = false;
+                    langIndex = (langIndex + 1) % KeyboardData.LANG_CODES.length;
+                    showBanner("زبان: " + KeyboardData.LANG_NAMES[langIndex]);
+                    rebuildAll();
+                } else if (symbolMode) {
+                    symbolPage = (symbolPage + 1) % KeyboardData.SYMBOL_PAGES.length;
                     rebuildAll();
                 } else {
                     commitText(" ");
                 }
             }
-        });
-        bottomRow.addView(spaceLabel);
 
-        TextView enterBtn = makeKeyView("↵", SPECIAL_KEY_BG, RED_ACCENT, 1.25f, 18f);
-        enterBtn.setOnClickListener(new View.OnClickListener() {
             @Override
-            public void onClick(View v) {
-                vibrateTap();
-                sendEnterOrAction();
+            public void onKeyRelease() {
             }
         });
-        bottomRow.addView(enterBtn);
+        bottomRow.addView(spaceKey);
+
+        KeyView enterKey = new KeyView(this, prefs, "↵", "ارسال", true);
+        enterKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.25f));
+        enterKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+            @Override
+            public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                soundEngine.playKeyFeedback(true);
+                sendEnterOrAction();
+            }
+
+            @Override
+            public void onKeyRelease() {
+            }
+        });
+        bottomRow.addView(enterKey);
 
         bodyContainer.addView(bottomRow);
     }
 
     private void buildSymbolAndEmojiPanel() {
-        LinearLayout pageTabs = new LinearLayout(this);
-        pageTabs.setOrientation(LinearLayout.HORIZONTAL);
-        pageTabs.setPadding(0, 0, 0, 6);
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setPadding(0, 0, 0, 6);
 
-        String[] pageTitles = {"صفحه ۱: نماد و قلب", "صفحه ۲: ریاضی و فلش", "صفحه ۳: اشکال خاص", "صفحه ۴: ایموجی"};
-        for (int p = 0; p < pageTitles.length; p++) {
-            final int idx = p;
+        for (int i = 0; i < KeyboardData.SYMBOL_PAGE_TITLES.length; i++) {
+            final int idx = i;
             TextView tab = new TextView(this);
-            tab.setText(pageTitles[p]);
-            tab.setTextSize(11f);
-            tab.setTextColor(symbolPage == idx ? RED_ACCENT : TEXT_SUB);
+            tab.setText(KeyboardData.SYMBOL_PAGE_TITLES[i]);
+            tab.setTextSize(10.5f);
+            tab.setTypeface(Typeface.DEFAULT_BOLD);
             tab.setGravity(Gravity.CENTER);
-            tab.setPadding(6, 10, 6, 10);
+            tab.setPadding(4, 10, 4, 10);
+            tab.setTextColor(symbolPage == idx ? prefs.getAccentColor() : prefs.getSubTextColor());
+            tab.setBackgroundColor(symbolPage == idx ? prefs.getKeyColor() : darken(prefs.getKeyColor(), 0.75f));
+
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             lp.setMargins(2, 0, 2, 0);
             tab.setLayoutParams(lp);
-            tab.setBackgroundColor(symbolPage == idx ? SPECIAL_KEY_BG : TOPBAR_BG);
             tab.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    vibrateTap();
+                    soundEngine.playKeyFeedback(true);
                     symbolPage = idx;
                     rebuildAll();
                 }
             });
-            pageTabs.addView(tab);
+            tabs.addView(tab);
         }
-        bodyContainer.addView(pageTabs);
+        bodyContainer.addView(tabs);
 
-        String[][] grid = SYMBOL_PAGES[symbolPage];
-        for (String[] row : grid) {
+        String[][] pageGrid = KeyboardData.SYMBOL_PAGES[symbolPage];
+        for (String[] row : pageGrid) {
             LinearLayout rowView = new LinearLayout(this);
             rowView.setOrientation(LinearLayout.HORIZONTAL);
-            for (final String item : row) {
-                TextView kv = makeKeyView(item, KEY_BG, TEXT_PRIMARY, 1f, 18f);
-                kv.setOnClickListener(new View.OnClickListener() {
+            for (final String sym : row) {
+                KeyView kv = new KeyView(this, prefs, sym, "", false);
+                kv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                kv.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
                     @Override
-                    public void onClick(View v) {
-                        vibrateTap();
-                        commitText(item);
+                    public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                        soundEngine.playKeyFeedback(false);
+                        commitText(sym);
+                    }
+
+                    @Override
+                    public void onKeyRelease() {
                     }
                 });
                 rowView.addView(kv);
@@ -478,56 +469,191 @@ public class AkamKeyboardService extends InputMethodService {
             bodyContainer.addView(rowView);
         }
 
-        TextView backBtn = makeKeyView("بازگشت به کیبورد", SPECIAL_KEY_BG, RED_ACCENT, 1f, 14f);
-        backBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                vibrateTap();
-                modePanel = "KEYS";
-                rebuildAll();
+        addBackToKeysButton();
+    }
+
+    private void buildMoreMenuPanel() {
+        String[][] items = {
+            {"🧮 ماشین‌حساب سریع", "CALC"},
+            {"✏️ ویرایشگر متن و مکان‌نما", "EDITOR"},
+            {"✋ حالت تک‌دست (عادی / راست / چپ)", "ONE_HAND"},
+            {"📐 تغییر اندازه کلیدها و فونت", "SIZE"},
+            {"🎨 تم، رنگ و ۳۰ صدا در تنظیمات", "SETTINGS"}
+        };
+
+        for (final String[] it : items) {
+            TextView row = makeToolRow(it[0]);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    soundEngine.playKeyFeedback(true);
+                    String act = it[1];
+                    if ("CALC".equals(act)) {
+                        modePanel = "CALC";
+                        rebuildAll();
+                    } else if ("EDITOR".equals(act)) {
+                        modePanel = "EDITOR";
+                        rebuildAll();
+                    } else if ("ONE_HAND".equals(act)) {
+                        int next = (prefs.getOneHandMode() + 1) % 3;
+                        prefs.setOneHandMode(next);
+                        String label = next == 0 ? "عادی" : (next == 1 ? "تک‌دست راست" : "تک‌دست چپ");
+                        showBanner("حالت: " + label);
+                        rebuildAll();
+                    } else if ("SIZE".equals(act)) {
+                        int nextH = prefs.getKeyHeightDp() == 52 ? 60 : (prefs.getKeyHeightDp() == 60 ? 46 : 52);
+                        float nextS = nextH == 60 ? 22f : (nextH == 46 ? 18f : 20f);
+                        prefs.setKeyHeightDp(nextH);
+                        prefs.setTextSizeSp(nextS);
+                        showBanner("ارتفاع کلید: " + nextH + "dp");
+                        rebuildAll();
+                    } else if ("SETTINGS".equals(act)) {
+                        try {
+                            Intent intent = new Intent(AkamKeyboardService.this, MainActivity.class);
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(intent);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            });
+            bodyContainer.addView(row);
+        }
+
+        addBackToKeysButton();
+    }
+
+    private void buildCalculatorPanel() {
+        TextView screen = new TextView(this);
+        screen.setText(TextUtils.isEmpty(calcExpr) ? "0" : calcExpr);
+        screen.setTextColor(prefs.getTextColor());
+        screen.setTextSize(20f);
+        screen.setTypeface(Typeface.DEFAULT_BOLD);
+        screen.setGravity(Gravity.END);
+        screen.setPadding(16, 12, 16, 12);
+        screen.setBackgroundColor(prefs.getKeyColor());
+        bodyContainer.addView(screen);
+
+        String[][] calcRows = {
+            {"7", "8", "9", "+"},
+            {"4", "5", "6", "-"},
+            {"1", "2", "3", "*"},
+            {"C", "0", "=", "/"}
+        };
+
+        for (String[] r : calcRows) {
+            LinearLayout rowView = new LinearLayout(this);
+            rowView.setOrientation(LinearLayout.HORIZONTAL);
+            for (final String token : r) {
+                KeyView kv = new KeyView(this, prefs, token, "", "=".equals(token) || "C".equals(token));
+                kv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                kv.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+                    @Override
+                    public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                        soundEngine.playKeyFeedback(false);
+                        if ("C".equals(token)) {
+                            calcExpr = "";
+                            rebuildAll();
+                        } else if ("=".equals(token)) {
+                            String res = evalSimpleCalc(calcExpr);
+                            commitText(res);
+                            calcExpr = res;
+                            rebuildAll();
+                        } else {
+                            calcExpr += token;
+                            rebuildAll();
+                        }
+                    }
+
+                    @Override
+                    public void onKeyRelease() {
+                    }
+                });
+                rowView.addView(kv);
             }
-        });
-        bodyContainer.addView(backBtn);
+            bodyContainer.addView(rowView);
+        }
+
+        addBackToKeysButton();
+    }
+
+    private void buildTextEditorPanel() {
+        LinearLayout navRow = new LinearLayout(this);
+        navRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        String[][] navBtns = {
+            {"◀ چپ", "LEFT"},
+            {"راست ▶", "RIGHT"},
+            {"انتخاب همه", "SELECT_ALL"},
+            {"پاک کل متن", "CLEAR_ALL"}
+        };
+
+        for (final String[] nb : navBtns) {
+            KeyView kv = new KeyView(this, prefs, nb[0], "", true);
+            kv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            kv.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+                @Override
+                public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                    soundEngine.playKeyFeedback(true);
+                    InputConnection ic = getCurrentInputConnection();
+                    if (ic == null) return;
+                    if ("LEFT".equals(nb[1])) {
+                        ic.setSelection(Math.max(0, getCursorPos(ic) - 1), Math.max(0, getCursorPos(ic) - 1));
+                    } else if ("RIGHT".equals(nb[1])) {
+                        int p = getCursorPos(ic) + 1;
+                        ic.setSelection(p, p);
+                    } else if ("SELECT_ALL".equals(nb[1])) {
+                        ic.performContextMenuAction(android.R.id.selectAll);
+                    } else if ("CLEAR_ALL".equals(nb[1])) {
+                        ic.deleteSurroundingText(10000, 10000);
+                    }
+                }
+
+                @Override
+                public void onKeyRelease() {
+                }
+            });
+            navRow.addView(kv);
+        }
+        bodyContainer.addView(navRow);
+
+        String[] presets = {
+            "سلام، وقت بخیر",
+            "سپاسگزارم، پیامتان دریافت شد.",
+            "الان در حال بررسی هستم، کمی صبر کنید."
+        };
+        for (final String p : presets) {
+            TextView row = makeToolRow("💬 " + p);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    soundEngine.playKeyFeedback(false);
+                    commitText(p);
+                    modePanel = "KEYS";
+                    rebuildAll();
+                }
+            });
+            bodyContainer.addView(row);
+        }
+
+        addBackToKeysButton();
     }
 
     private void buildClipboardPanel() {
         ScrollView sv = new ScrollView(this);
-        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            520
-        );
-        sv.setLayoutParams(svLp);
-
+        sv.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 460));
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         sv.addView(list);
 
         for (final String item : clipHistory) {
-            TextView row = new TextView(this);
-            row.setText("📋  " + item);
-            row.setTextColor(TEXT_PRIMARY);
-            row.setTextSize(14f);
+            TextView row = makeToolRow("📋 " + item);
             row.setMaxLines(2);
             row.setEllipsize(TextUtils.TruncateAt.END);
-            row.setPadding(16, 18, 16, 18);
-
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(KEY_BG);
-            bg.setCornerRadius(16f);
-            bg.setStroke(1, BORDER_COLOR);
-            row.setBackground(bg);
-
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            );
-            lp.setMargins(2, 4, 2, 4);
-            row.setLayoutParams(lp);
-
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    vibrateTap();
+                    soundEngine.playKeyFeedback(false);
                     commitText(item);
                     modePanel = "KEYS";
                     rebuildAll();
@@ -537,112 +663,139 @@ public class AkamKeyboardService extends InputMethodService {
         }
 
         bodyContainer.addView(sv);
+        addBackToKeysButton();
+    }
 
-        TextView backBtn = makeKeyView("بازگشت به کیبورد", SPECIAL_KEY_BG, RED_ACCENT, 1f, 14f);
-        backBtn.setOnClickListener(new View.OnClickListener() {
+    private void addBackToKeysButton() {
+        TextView back = makeToolRow("↩ بازگشت به کیبورد");
+        back.setGravity(Gravity.CENTER);
+        back.setTextColor(prefs.getAccentColor());
+        back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                vibrateTap();
+                soundEngine.playKeyFeedback(true);
                 modePanel = "KEYS";
                 rebuildAll();
             }
         });
-        bodyContainer.addView(backBtn);
+        bodyContainer.addView(back);
     }
 
-    private void buildMoreToolsPanel() {
-        String[][] tools = {
-            {"متن آماده: سلام، وقت بخیر", "سلام، وقت بخیر"},
-            {"متن آماده: شماره تماس / هماهنگی", "برای هماهنگی پیام بدهید."},
-            {"فاصله / خط جدید", "\n"},
-            {"پاک کردن همه متن تایپ‌شده", "__CLEAR_ALL__"}
-        };
-
-        for (final String[] t : tools) {
-            TextView item = new TextView(this);
-            item.setText("✦  " + t[0]);
-            item.setTextColor(TEXT_PRIMARY);
-            item.setTextSize(14f);
-            item.setPadding(18, 20, 18, 20);
-
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(KEY_BG);
-            bg.setCornerRadius(18f);
-            bg.setStroke(1, RED_ACCENT);
-            item.setBackground(bg);
-
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            );
-            lp.setMargins(2, 5, 2, 5);
-            item.setLayoutParams(lp);
-
-            item.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    vibrateTap();
-                    if ("__CLEAR_ALL__".equals(t[1])) {
-                        InputConnection ic = getCurrentInputConnection();
-                        if (ic != null) {
-                            ic.deleteSurroundingText(10000, 10000);
-                        }
-                    } else {
-                        commitText(t[1]);
-                    }
-                    modePanel = "KEYS";
-                    rebuildAll();
-                }
-            });
-            bodyContainer.addView(item);
-        }
-
-        TextView backBtn = makeKeyView("بازگشت به کیبورد", SPECIAL_KEY_BG, RED_ACCENT, 1f, 14f);
-        backBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                vibrateTap();
-                modePanel = "KEYS";
-                rebuildAll();
-            }
-        });
-        bodyContainer.addView(backBtn);
-    }
-
-    private String formatChar(String c) {
-        if (!isShifted) {
-            return c;
-        }
-        if (langIndex == 2) {
-            return c.toUpperCase();
-        }
-        return c;
-    }
-
-    private TextView makeKeyView(String label, int bgColor, int textColor, float weight, float textSize) {
+    private TextView makeToolRow(String label) {
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextColor(textColor);
-        tv.setTextSize(textSize);
+        tv.setTextColor(prefs.getTextColor());
+        tv.setTextSize(14f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setGravity(Gravity.CENTER);
-        tv.setPadding(2, 22, 2, 22);
+        tv.setPadding(16, 16, 16, 16);
 
         GradientDrawable gd = new GradientDrawable();
-        gd.setColor(bgColor);
-        gd.setCornerRadius(18f);
-        gd.setStroke(2, BORDER_COLOR);
+        gd.setColor(prefs.getKeyColor());
+        gd.setCornerRadius(14f);
+        gd.setStroke(2, withAlpha(prefs.getAccentColor(), 100));
         tv.setBackground(gd);
 
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight);
-        lp.setMargins(3, 0, 3, 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        lp.setMargins(2, 4, 2, 4);
         tv.setLayoutParams(lp);
         return tv;
     }
 
+    private String[][][] toSymbolLayout(String[][] page) {
+        String[][][] out = new String[page.length][][];
+        for (int r = 0; r < page.length; r++) {
+            out[r] = new String[page[r].length][2];
+            for (int c = 0; c < page[r].length; c++) {
+                out[r][c][0] = page[r][c];
+                out[r][c][1] = "";
+            }
+        }
+        return out;
+    }
+
+    private String formatKeyLabel(String raw) {
+        if (TextUtils.isEmpty(raw)) return "";
+        if (isShifted && langIndex == 2) {
+            return raw.toUpperCase();
+        }
+        return raw;
+    }
+
+    private void startRepeatDelete() {
+        stopRepeatDelete();
+        deleteRepeatRunnable = new Runnable() {
+            @Override
+            public void run() {
+                deleteBack();
+                repeatHandler.postDelayed(this, Math.max(30, prefs.getDeleteSpeedMs()));
+            }
+        };
+        repeatHandler.postDelayed(deleteRepeatRunnable, 380);
+    }
+
+    private void stopRepeatDelete() {
+        if (deleteRepeatRunnable != null) {
+            repeatHandler.removeCallbacks(deleteRepeatRunnable);
+            deleteRepeatRunnable = null;
+        }
+    }
+
+    private int getCursorPos(InputConnection ic) {
+        try {
+            CharSequence before = ic.getTextBeforeCursor(5000, 0);
+            return before != null ? before.length() : 0;
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    private String evalSimpleCalc(String expr) {
+        try {
+            String clean = expr.replaceAll("\\s+", "");
+            if (TextUtils.isEmpty(clean)) return "0";
+            List<Double> nums = new ArrayList<>();
+            List<Character> ops = new ArrayList<>();
+            StringBuilder numBuf = new StringBuilder();
+            for (int i = 0; i < clean.length(); i++) {
+                char ch = clean.charAt(i);
+                if ((ch >= '0' && ch <= '9') || ch == '.') {
+                    numBuf.append(ch);
+                } else if (ch == '+' || ch == '-' || ch == '*' || ch == '/') {
+                    if (numBuf.length() > 0) {
+                        nums.add(Double.parseDouble(numBuf.toString()));
+                        numBuf.setLength(0);
+                        ops.add(ch);
+                    }
+                }
+            }
+            if (numBuf.length() > 0) {
+                nums.add(Double.parseDouble(numBuf.toString()));
+            }
+            if (nums.isEmpty()) return "0";
+            double acc = nums.get(0);
+            for (int i = 0; i < ops.size() && i + 1 < nums.size(); i++) {
+                char op = ops.get(i);
+                double next = nums.get(i + 1);
+                if (op == '+') acc += next;
+                else if (op == '-') acc -= next;
+                else if (op == '*') acc *= next;
+                else if (op == '/' && next != 0) acc /= next;
+            }
+            if (acc == (long) acc) {
+                return String.valueOf((long) acc);
+            }
+            return String.valueOf(acc);
+        } catch (Exception ignored) {
+            return "0";
+        }
+    }
+
     private void commitText(String text) {
         InputConnection ic = getCurrentInputConnection();
-        if (ic != null) {
+        if (ic != null && text != null) {
             ic.commitText(text, 1);
         }
     }
@@ -656,14 +809,25 @@ public class AkamKeyboardService extends InputMethodService {
 
     private void sendEnterOrAction() {
         InputConnection ic = getCurrentInputConnection();
-        if (ic == null) {
-            return;
-        }
+        if (ic == null) return;
         EditorInfo ei = getCurrentInputEditorInfo();
         if (ei != null && (ei.imeOptions & EditorInfo.IME_MASK_ACTION) != EditorInfo.IME_ACTION_NONE) {
             ic.performEditorAction(ei.imeOptions & EditorInfo.IME_MASK_ACTION);
         } else {
             ic.commitText("\n", 1);
         }
+    }
+
+    private int darken(int color, float factor) {
+        return Color.argb(
+            Color.alpha(color),
+            Math.max(0, Math.min(255, Math.round(Color.red(color) * factor))),
+            Math.max(0, Math.min(255, Math.round(Color.green(color) * factor))),
+            Math.max(0, Math.min(255, Math.round(Color.blue(color) * factor)))
+        );
+    }
+
+    private int withAlpha(int color, int alpha) {
+        return Color.argb(Math.max(0, Math.min(255, alpha)), Color.red(color), Color.green(color), Color.blue(color));
     }
 }
