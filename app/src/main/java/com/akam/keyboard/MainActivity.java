@@ -3,17 +3,24 @@ package com.akam.keyboard;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+
+import java.util.List;
 
 public class MainActivity extends Activity {
 
@@ -31,7 +38,21 @@ public class MainActivity extends Activity {
 
         ScrollView scrollView = new ScrollView(this);
         scrollView.setBackgroundColor(bgDark);
+        scrollView.setClipToPadding(false);
         scrollView.setPadding(36, 48, 36, 48);
+
+        scrollView.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.ime()
+                    | WindowInsets.Type.displayCutout()
+                );
+                v.setPadding(36 + bars.left, 48 + bars.top, 36 + bars.right, 48 + bars.bottom);
+                return insets;
+            }
+        });
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -88,7 +109,10 @@ public class MainActivity extends Activity {
         enableBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+                try {
+                    startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+                } catch (Exception ignored) {
+                }
             }
         });
         root.addView(enableBtn);
@@ -97,15 +121,18 @@ public class MainActivity extends Activity {
         pickBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-                if (imm != null) {
-                    imm.showInputMethodPicker();
+                try {
+                    InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                    if (imm != null) {
+                        imm.showInputMethodPicker();
+                    }
+                } catch (Exception ignored) {
                 }
             }
         });
         root.addView(pickBtn);
 
-        android.widget.EditText testInput = new android.widget.EditText(this);
+        EditText testInput = new EditText(this);
         testInput.setHint("اینجا برای تست کیبورد ضربه بزن...");
         testInput.setHintTextColor(textMuted);
         testInput.setTextColor(textWhite);
@@ -137,17 +164,37 @@ public class MainActivity extends Activity {
     }
 
     private void refreshStatus() {
-        String enabled = Settings.Secure.getString(
-            getContentResolver(),
-            Settings.Secure.ENABLED_INPUT_METHODS
-        );
-        String current = Settings.Secure.getString(
-            getContentResolver(),
-            Settings.Secure.DEFAULT_INPUT_METHOD
-        );
+        boolean isEnabled = false;
+        boolean isSelected = false;
 
-        boolean isEnabled = enabled != null && enabled.contains(getPackageName());
-        boolean isSelected = current != null && current.contains(getPackageName());
+        try {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                List<InputMethodInfo> list = imm.getEnabledInputMethodList();
+                if (list != null) {
+                    for (InputMethodInfo info : list) {
+                        if (info != null && getPackageName().equals(info.getPackageName())) {
+                            isEnabled = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (Build.VERSION.SDK_INT >= 34) {
+                    InputMethodInfo currentInfo = imm.getCurrentInputMethodInfo();
+                    if (currentInfo != null && getPackageName().equals(currentInfo.getPackageName())) {
+                        isSelected = true;
+                    }
+                } else {
+                    String current = Settings.Secure.getString(
+                        getContentResolver(),
+                        Settings.Secure.DEFAULT_INPUT_METHOD
+                    );
+                    isSelected = current != null && current.contains(getPackageName());
+                }
+            }
+        } catch (Exception ignored) {
+        }
 
         String state = "وضعیت کیبورد:\n" +
             "• فعال بودن در سیستم: " + (isEnabled ? "بله (فعال)" : "خیر (غیرفعال)") + "\n" +
