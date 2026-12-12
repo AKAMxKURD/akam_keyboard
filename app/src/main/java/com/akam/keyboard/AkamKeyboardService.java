@@ -3,16 +3,19 @@ package com.akam.keyboard;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.inputmethodservice.InputMethodService;
-import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.widget.LinearLayout;
@@ -113,8 +116,19 @@ public class AkamKeyboardService extends InputMethodService {
     @Override
     public void onCreate() {
         super.onCreate();
-        vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+        try {
+            VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            if (vm != null) {
+                vibrator = vm.getDefaultVibrator();
+            }
+        } catch (Exception ignored) {
+        }
         clipHistory.add("سلام! این متن آزمایشی کلیپ‌بورد AKAM KEYBOARD است.");
+    }
+
+    @Override
+    public boolean onEvaluateFullscreenMode() {
+        return false;
     }
 
     @Override
@@ -123,6 +137,15 @@ public class AkamKeyboardService extends InputMethodService {
         rootContainer.setOrientation(LinearLayout.VERTICAL);
         rootContainer.setBackgroundColor(BG_COLOR);
         rootContainer.setPadding(8, 8, 8, 10);
+
+        rootContainer.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
+                v.setPadding(8 + nav.left, 8, 8 + nav.right, 10 + nav.bottom);
+                return insets;
+            }
+        });
 
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -182,12 +205,11 @@ public class AkamKeyboardService extends InputMethodService {
     }
 
     private void vibrateTap() {
-        if (vibrator != null && vibrator.hasVibrator()) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        try {
+            if (vibrator != null && vibrator.hasVibrator()) {
                 vibrator.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE));
-            } else {
-                vibrator.vibrate(18);
             }
+        } catch (Exception ignored) {
         }
     }
 
@@ -237,9 +259,12 @@ public class AkamKeyboardService extends InputMethodService {
                         showBanner("زبان تغییر کرد به: " + langNames[langIndex]);
                         rebuildAll();
                     } else if ("SETTINGS".equals(tag)) {
-                        android.content.Intent intent = new android.content.Intent(AkamKeyboardService.this, MainActivity.class);
-                        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(intent);
+                        try {
+                            Intent intent = new Intent(AkamKeyboardService.this, MainActivity.class);
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(intent);
+                        } catch (Exception ignored) {
+                        }
                     } else if ("EMOJI".equals(tag)) {
                         modePanel = "EMOJI".equals(modePanel) ? "KEYS" : "EMOJI";
                         rebuildAll();
