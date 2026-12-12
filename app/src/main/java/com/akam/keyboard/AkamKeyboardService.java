@@ -5,7 +5,6 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
-import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.inputmethodservice.InputMethodService;
@@ -141,7 +140,7 @@ public class AkamKeyboardService extends InputMethodService {
         rootContainer.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
+                android.graphics.Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
                 v.setPadding(8 + nav.left, 8, 8 + nav.right, 10 + nav.bottom);
                 return insets;
             }
