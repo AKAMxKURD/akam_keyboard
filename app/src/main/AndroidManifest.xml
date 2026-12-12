@@ -24,7 +24,7 @@
             android:name=".AkamKeyboardService"
             android:exported="true"
             android:label="AKAM KEYBOARD"
-            android:permission="android:permission.BIND_INPUT_METHOD">
+            android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />
             </intent-filter>
