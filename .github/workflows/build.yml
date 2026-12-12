@@ -19,18 +19,18 @@ jobs:
           java-version: "17"
           distribution: "temurin"
 
-      - name: Setup Android SDK & Gradle Wrapper
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Create Gradle Wrapper if missing
+      - name: Install Gradle & Create Wrapper
         run: |
-          if [ ! -f "./gradlew" ]; then
-            gradle wrapper --gradle-version 8.9
-          fi
+          sudo apt-get update -y
+          sudo apt-get install -y gradle
+          gradle wrapper --gradle-version 8.9 --distribution-type all
           chmod +x ./gradlew
 
       - name: Assemble Debug APK
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
