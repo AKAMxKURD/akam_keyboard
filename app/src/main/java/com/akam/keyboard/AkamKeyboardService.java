@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -23,6 +24,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class AkamKeyboardService extends InputMethodService {
+
+    private interface OnKeyTapListener {
+        void onTap(boolean isLongPress);
+        void onRelease();
+    }
 
     private KeyboardPrefs prefs;
     private SoundEngine soundEngine;
@@ -231,11 +237,9 @@ public class AkamKeyboardService extends InputMethodService {
             rowView.setLayoutParams(rowLp);
 
             if (r == layoutGrid.length - 1 && !symbolMode) {
-                KeyView shiftKey = new KeyView(this, prefs, isShifted ? "⇧" : "↑", "حروف", true);
-                shiftKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f));
-                shiftKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+                TextView shiftKey = makeStyledKey(isShifted ? "⇧" : "↑", "حروف", true, 1.3f, new OnKeyTapListener() {
                     @Override
-                    public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                    public void onTap(boolean isLongPress) {
                         if (!isLongPress) {
                             soundEngine.playKeyFeedback(true);
                             isShifted = !isShifted;
@@ -244,7 +248,7 @@ public class AkamKeyboardService extends InputMethodService {
                     }
 
                     @Override
-                    public void onKeyRelease() {
+                    public void onRelease() {
                     }
                 });
                 rowView.addView(shiftKey);
@@ -257,13 +261,11 @@ public class AkamKeyboardService extends InputMethodService {
                 final String pDisp = formatKeyLabel(pRaw);
                 final String sDisp = formatKeyLabel(sRaw);
 
-                KeyView kv = new KeyView(this, prefs, pDisp, sDisp, false);
-                kv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                kv.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+                TextView kv = makeStyledKey(pDisp, sDisp, false, 1f, new OnKeyTapListener() {
                     @Override
-                    public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                    public void onTap(boolean isLongPress) {
                         soundEngine.playKeyFeedback(false);
-                        String chosen = isLongPress && !TextUtils.isEmpty(secondaryText) ? secondaryText : primaryText;
+                        String chosen = isLongPress && !TextUtils.isEmpty(sDisp) ? sDisp : pDisp;
                         commitText(chosen);
                         if (!isLongPress && isShifted && langIndex == 2) {
                             isShifted = false;
@@ -272,25 +274,23 @@ public class AkamKeyboardService extends InputMethodService {
                     }
 
                     @Override
-                    public void onKeyRelease() {
+                    public void onRelease() {
                     }
                 });
                 rowView.addView(kv);
             }
 
             if (r == layoutGrid.length - 1) {
-                KeyView delKey = new KeyView(this, prefs, "⌫", "پاک", true);
-                delKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f));
-                delKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+                TextView delKey = makeStyledKey("⌫", "پاک", true, 1.35f, new OnKeyTapListener() {
                     @Override
-                    public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                    public void onTap(boolean isLongPress) {
                         soundEngine.playKeyFeedback(true);
                         deleteBack();
                         startRepeatDelete();
                     }
 
                     @Override
-                    public void onKeyRelease() {
+                    public void onRelease() {
                         stopRepeatDelete();
                     }
                 });
@@ -310,11 +310,9 @@ public class AkamKeyboardService extends InputMethodService {
         bLp.setMargins(0, 3, 0, 0);
         bottomRow.setLayoutParams(bLp);
 
-        KeyView symKey = new KeyView(this, prefs, symbolMode ? "حروف" : "!#1", "۴صفحه", true);
-        symKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f));
-        symKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+        TextView symKey = makeStyledKey(symbolMode ? "حروف" : "!#1", "۴صفحه", true, 1.15f, new OnKeyTapListener() {
             @Override
-            public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+            public void onTap(boolean isLongPress) {
                 soundEngine.playKeyFeedback(true);
                 if (isLongPress) {
                     modePanel = "EMOJI";
@@ -325,23 +323,21 @@ public class AkamKeyboardService extends InputMethodService {
             }
 
             @Override
-            public void onKeyRelease() {
+            public void onRelease() {
             }
         });
         bottomRow.addView(symKey);
 
-        KeyView zwnjKey = new KeyView(this, prefs, "نیم‌فاصله", "ZWNJ", true);
-        zwnjKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f));
-        zwnjKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+        TextView zwnjKey = makeStyledKey("نیم‌فاصله", "ZWNJ", true, 1.1f, new OnKeyTapListener() {
             @Override
-            public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+            public void onTap(boolean isLongPress) {
                 soundEngine.playKeyFeedback(true);
                 commitText(KeyboardData.ZWNJ);
                 showBanner("نیم‌فاصله وارد شد");
             }
 
             @Override
-            public void onKeyRelease() {
+            public void onRelease() {
             }
         });
         bottomRow.addView(zwnjKey);
@@ -349,11 +345,9 @@ public class AkamKeyboardService extends InputMethodService {
         String spaceText = symbolMode
             ? ("صفحه " + (symbolPage + 1) + "/4")
             : (KeyboardData.LANG_NAMES[langIndex] + " • AKAM");
-        KeyView spaceKey = new KeyView(this, prefs, spaceText, "تغییر زبان", false);
-        spaceKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2.4f));
-        spaceKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+        TextView spaceKey = makeStyledKey(spaceText, "زبان", false, 2.4f, new OnKeyTapListener() {
             @Override
-            public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+            public void onTap(boolean isLongPress) {
                 soundEngine.playKeyFeedback(false);
                 if (isLongPress) {
                     symbolMode = false;
@@ -369,27 +363,105 @@ public class AkamKeyboardService extends InputMethodService {
             }
 
             @Override
-            public void onKeyRelease() {
+            public void onRelease() {
             }
         });
         bottomRow.addView(spaceKey);
 
-        KeyView enterKey = new KeyView(this, prefs, "↵", "ارسال", true);
-        enterKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.25f));
-        enterKey.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+        TextView enterKey = makeStyledKey("↵", "ارسال", true, 1.25f, new OnKeyTapListener() {
             @Override
-            public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+            public void onTap(boolean isLongPress) {
                 soundEngine.playKeyFeedback(true);
                 sendEnterOrAction();
             }
 
             @Override
-            public void onKeyRelease() {
+            public void onRelease() {
             }
         });
         bottomRow.addView(enterKey);
 
         bodyContainer.addView(bottomRow);
+    }
+
+    private TextView makeStyledKey(
+        String primary,
+        String secondary,
+        boolean isSpecial,
+        float weight,
+        final OnKeyTapListener listener
+    ) {
+        final TextView tv = new TextView(this);
+        String display = TextUtils.isEmpty(secondary) ? primary : (secondary + "  " + primary);
+        tv.setText(display);
+        tv.setTextColor(isSpecial ? prefs.getAccentColor() : prefs.getTextColor());
+        float sp = isSpecial ? Math.min(prefs.getTextSizeSp(), 15f) : prefs.getTextSizeSp();
+        tv.setTextSize(sp);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setGravity(Gravity.CENTER);
+
+        float density = getResources().getDisplayMetrics().density;
+        int vPad = Math.max(12, (int) ((prefs.getKeyHeightDp() - 24) * density / 2f));
+        tv.setPadding(4, vPad, 4, vPad);
+
+        int style = prefs.getThemeStyle();
+        int baseColor = isSpecial ? darken(prefs.getKeyColor(), 0.78f) : prefs.getKeyColor();
+        int accent = prefs.getAccentColor();
+
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(style == KeyboardPrefs.STYLE_GLASS ? withAlpha(baseColor, 205) : baseColor);
+        gd.setCornerRadius(style == KeyboardPrefs.STYLE_FLAT ? 6f * density : 12f * density);
+        gd.setStroke(style == KeyboardPrefs.STYLE_GLASS ? 2 : 1, withAlpha(accent, style == KeyboardPrefs.STYLE_GLASS ? 130 : 70));
+        tv.setBackground(gd);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight);
+        lp.setMargins(2, 0, 2, 0);
+        tv.setLayoutParams(lp);
+
+        final Handler lpHandler = new Handler(Looper.getMainLooper());
+        final boolean[] lpFired = {false};
+        final Runnable lpRunnable = new Runnable() {
+            @Override
+            public void run() {
+                lpFired[0] = true;
+                if (listener != null) {
+                    listener.onTap(true);
+                }
+            }
+        };
+
+        tv.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                int act = event.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    lpFired[0] = false;
+                    tv.setTextColor(accent);
+                    lpHandler.postDelayed(lpRunnable, 420);
+                    return true;
+                } else if (act == MotionEvent.ACTION_UP) {
+                    lpHandler.removeCallbacks(lpRunnable);
+                    tv.setTextColor(isSpecial ? accent : prefs.getTextColor());
+                    if (!lpFired[0] && listener != null) {
+                        listener.onTap(false);
+                    }
+                    if (listener != null) {
+                        listener.onRelease();
+                    }
+                    return true;
+                } else if (act == MotionEvent.ACTION_CANCEL) {
+                    lpHandler.removeCallbacks(lpRunnable);
+                    tv.setTextColor(isSpecial ? accent : prefs.getTextColor());
+                    if (listener != null) {
+                        listener.onRelease();
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
+
+        return tv;
     }
 
     private void buildSymbolAndEmojiPanel() {
@@ -428,17 +500,15 @@ public class AkamKeyboardService extends InputMethodService {
             LinearLayout rowView = new LinearLayout(this);
             rowView.setOrientation(LinearLayout.HORIZONTAL);
             for (final String sym : row) {
-                KeyView kv = new KeyView(this, prefs, sym, "", false);
-                kv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                kv.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+                TextView kv = makeStyledKey(sym, "", false, 1f, new OnKeyTapListener() {
                     @Override
-                    public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                    public void onTap(boolean isLongPress) {
                         soundEngine.playKeyFeedback(false);
                         commitText(sym);
                     }
 
                     @Override
-                    public void onKeyRelease() {
+                    public void onRelease() {
                     }
                 });
                 rowView.addView(kv);
@@ -522,11 +592,9 @@ public class AkamKeyboardService extends InputMethodService {
             LinearLayout rowView = new LinearLayout(this);
             rowView.setOrientation(LinearLayout.HORIZONTAL);
             for (final String token : r) {
-                KeyView kv = new KeyView(this, prefs, token, "", "=".equals(token) || "C".equals(token));
-                kv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                kv.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+                TextView kv = makeStyledKey(token, "", "=".equals(token) || "C".equals(token), 1f, new OnKeyTapListener() {
                     @Override
-                    public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                    public void onTap(boolean isLongPress) {
                         soundEngine.playKeyFeedback(false);
                         if ("C".equals(token)) {
                             calcExpr = "";
@@ -543,7 +611,7 @@ public class AkamKeyboardService extends InputMethodService {
                     }
 
                     @Override
-                    public void onKeyRelease() {
+                    public void onRelease() {
                     }
                 });
                 rowView.addView(kv);
@@ -566,11 +634,9 @@ public class AkamKeyboardService extends InputMethodService {
         };
 
         for (final String[] nb : navBtns) {
-            KeyView kv = new KeyView(this, prefs, nb[0], "", true);
-            kv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            kv.setOnKeyActionListener(new KeyView.OnKeyActionListener() {
+            TextView kv = makeStyledKey(nb[0], "", true, 1f, new OnKeyTapListener() {
                 @Override
-                public void onKeyPress(String primaryText, String secondaryText, boolean isLongPress) {
+                public void onTap(boolean isLongPress) {
                     soundEngine.playKeyFeedback(true);
                     InputConnection ic = getCurrentInputConnection();
                     if (ic == null) return;
@@ -588,7 +654,7 @@ public class AkamKeyboardService extends InputMethodService {
                 }
 
                 @Override
-                public void onKeyRelease() {
+                public void onRelease() {
                 }
             });
             navRow.addView(kv);
